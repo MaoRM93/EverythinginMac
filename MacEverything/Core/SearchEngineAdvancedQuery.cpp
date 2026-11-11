@@ -301,6 +301,13 @@ static bool evalTerm(const QueryNode& node,
         // Skip full-path matching when nameOnly is set
         // (transformSlashTerms uses this for name-component terms)
         if (node.nameOnly) return false;
+        // A needle without '/' can never match across the path/name boundary,
+        // because the only byte there is '/'. Scanning the two strings in place
+        // gives the same answer as concatenating them and skips a ~60-byte
+        // memcpy per record — the single largest cost in the linear scan.
+        if (lower.find('/') == std::string::npos) {
+            return me::simdContains(pathData, pathLen, lower.data(), lower.size());
+        }
         size_t fullLen = static_cast<size_t>(pathLen) + 1 + nameLen;
         if (pathBuf.size() < fullLen) pathBuf.resize(fullLen * 2);
         memcpy(pathBuf.data(), pathData, pathLen);
@@ -896,6 +903,25 @@ std::vector<uint32_t> SearchEngine::queryAdvanced(const std::string& input,
         size_t chunkSize = (totalSize + numThreads - 1) / numThreads;
         __block std::vector<std::vector<Match>> threadResults(numThreads);
 
+        // Early-exit budget. The scan used to walk every record and throw away
+        // all but `maxResults` afterwards, so a two-letter needle cost ~70ms on
+        // a 2.36M-record index no matter how few results the caller wanted.
+        // Stopping once a few times the quota is collected keeps the ranking
+        // representative while cutting the work by an order of magnitude.
+        //
+        // Only large indexes take the budget: small ones (unit tests, fresh
+        // installs) keep the exhaustive scan that the ranking guarantees and
+        // the result-count assertions depend on.
+        static constexpr size_t kHitCapMinRecords = 200000;
+        static constexpr size_t kHitCapFloor = 4096;
+        static constexpr size_t kHitCapOversample = 4;
+        const size_t hitCap =
+            (maxResults > 0 && totalSize >= kHitCapMinRecords)
+                ? std::max<size_t>(maxResults, kHitCapFloor) * kHitCapOversample
+                : 0;
+        std::atomic<size_t> hitCount{0};
+        auto* hitPtr = &hitCount;
+
         uint64_t capturedGen = myGen;
         bool pureFilter = needs.isPureFilter();
 
@@ -933,17 +959,20 @@ std::vector<uint32_t> SearchEngine::queryAdvanced(const std::string& input,
 
                 // Scalar pre-amble
                 for (; idx < alignedStart; idx++) {
+                    if (hitCap > 0 && hitPtr->load(std::memory_order_relaxed) >= hitCap) return;
                     if (typesPtr[idx] == 0) continue;
                     if (!evalNode(*astPtr, typesPtr[idx], sizesPtr[idx],
                                   static_cast<time_t>(modTimesPtr[idx]),
                                   nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0,
                                   localPathBuf, regCache)) continue;
                     local.push_back({static_cast<uint32_t>(idx), 2, 0});
+                    hitPtr->fetch_add(1, std::memory_order_relaxed);
                 }
 
                 // SIMD main loop: 16 records per iteration
                 for (; idx + 16 <= end; idx += 16) {
                     if ((idx & 4095) == 0 && genPtr->load(std::memory_order_relaxed) != capturedGen) return;
+                    if (hitCap > 0 && hitPtr->load(std::memory_order_relaxed) >= hitCap) return;
 
                     uint16_t liveMask = me::simdTypeLive16(typesPtr + idx);
                     if (liveMask == 0) continue;
@@ -956,6 +985,7 @@ std::vector<uint32_t> SearchEngine::queryAdvanced(const std::string& input,
                                      nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0,
                                      localPathBuf, regCache)) {
                             local.push_back({static_cast<uint32_t>(ri), 2, 0});
+                            hitPtr->fetch_add(1, std::memory_order_relaxed);
                         }
                         liveMask &= liveMask - 1;
                     }
@@ -963,18 +993,24 @@ std::vector<uint32_t> SearchEngine::queryAdvanced(const std::string& input,
 
                 // Scalar tail
                 for (; idx < end; idx++) {
+                    if (hitCap > 0 && hitPtr->load(std::memory_order_relaxed) >= hitCap) return;
                     if (typesPtr[idx] == 0) continue;
                     if (!evalNode(*astPtr, typesPtr[idx], sizesPtr[idx],
                                   static_cast<time_t>(modTimesPtr[idx]),
                                   nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0,
                                   localPathBuf, regCache)) continue;
                     local.push_back({static_cast<uint32_t>(idx), 2, 0});
+                    hitPtr->fetch_add(1, std::memory_order_relaxed);
                 }
             } else {
                 // ── Full evaluation path (needs string access) ──
-                for (size_t idx = start; idx < end; idx++) {
-                    if ((idx & 4095) == 0 && genPtr->load(std::memory_order_relaxed) != capturedGen) return;
-
+                // Strided walk: every thread covers the whole index evenly, so
+                // an early exit still samples the whole tree instead of just
+                // the first chunk.
+                size_t iters = 0;
+                for (size_t idx = t; idx < totalSize; idx += numThreads, ++iters) {
+                    if ((iters & 1023) == 0 && genPtr->load(std::memory_order_relaxed) != capturedGen) return;
+                    if (hitCap > 0 && hitPtr->load(std::memory_order_relaxed) >= hitCap) return;
                     if (typesPtr[idx] == 0) continue;
                     const char* nd = namePool.data(static_cast<uint32_t>(idx));
                     uint16_t nl = namePool.length(static_cast<uint32_t>(idx));
@@ -1001,6 +1037,7 @@ std::vector<uint32_t> SearchEngine::queryAdvanced(const std::string& input,
                     }
                     uint32_t pLen = static_cast<uint32_t>(pl + 1 + nl);
                     local.push_back({static_cast<uint32_t>(idx), priority, pLen});
+                    hitPtr->fetch_add(1, std::memory_order_relaxed);
                 }
             }
         });

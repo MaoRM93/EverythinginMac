@@ -1,8 +1,21 @@
 #include "IndexPersistence.h"
+#include "PathUtils.h"
 #include "Logger.h"
 #include <cerrno>
 #include <cstring>
 #include <cmath>
+
+namespace {
+
+/// Directory that holds `path` (everything before the last '/', or "." ).
+std::string parentDirOf(const std::string& path) {
+    size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return ".";
+    if (slash == 0) return "/";
+    return path.substr(0, slash);
+}
+
+} // namespace
 
 IndexPersistence::IndexPersistence(std::shared_ptr<SearchEngine> engine,
                                    const std::string& basePath,
@@ -29,6 +42,11 @@ IndexPersistence::~IndexPersistence() {
 
 uint64_t IndexPersistence::load() {
     uint64_t lastEventId = 0;
+
+    // A cleaner utility can remove the cache directory while the app runs.
+    // Recreate it up front so the load/WAL/WAL-replay sequence below is not
+    // fighting a missing directory at every step.
+    ensureCacheDir();
 
     // 1. Try v6 flat SoA format first (fast path)
     bool loaded = false;
@@ -91,7 +109,23 @@ uint64_t IndexPersistence::load() {
     return lastEventId;
 }
 
+bool IndexPersistence::ensureCacheDir() {
+    const std::string& probe = v6Path_.empty() ? walPath_ : v6Path_;
+    const std::string dir = parentDirOf(probe);
+    if (dir.empty() || PathUtils::directoryExists(dir)) return true;
+    if (PathUtils::ensureDirectory(dir)) {
+        // Losing the directory means the base index went with it, so the caller
+        // has to write a fresh one. Worth a warning: this is not routine.
+        LOG_WARN("IndexPersistence", "Cache directory was missing, recreated: " << dir);
+        return true;
+    }
+    LOG_ERROR("IndexPersistence", "Cannot create cache directory: " << dir
+              << " (errno=" << errno << ": " << strerror(errno) << ")");
+    return false;
+}
+
 void IndexPersistence::attachWAL() {
+    ensureCacheDir();
     auto newWal = std::make_shared<IndexWAL>();
     if (newWal->open(walPath_)) {
         {
@@ -163,9 +197,16 @@ void IndexPersistence::flush(const IndexMetadata& metadata, bool force) {
     // 1. Open a fresh WAL before detaching the old one
     auto newWal = std::make_shared<IndexWAL>();
     std::string newWalPath = walPath_ + ".new";
-    if (!newWal->open(newWalPath)) {
-        LOG_ERROR("IndexPersistence", "Failed to open new WAL for flush");
-        return;
+    if (!ensureCacheDir() || !newWal->open(newWalPath)) {
+        // The cache directory is gone (a cleaner tool removed it while we were
+        // running) or unwritable. Recreate it and retry once — a persistent
+        // failure here used to log every 30 seconds for the rest of the session.
+        ensureCacheDir();
+        if (!newWal->open(newWalPath)) {
+            LOG_ERROR("IndexPersistence", "Failed to open new WAL for flush at " << newWalPath
+                      << " (errno=" << errno << ": " << strerror(errno) << ")");
+            return;
+        }
     }
 
     // 2. Atomically swap WAL
@@ -206,9 +247,13 @@ void IndexPersistence::fullCompact(const IndexMetadata& metadata) {
     // 1. Open a fresh WAL
     auto newWal = std::make_shared<IndexWAL>();
     std::string newWalPath = walPath_ + ".new";
-    if (!newWal->open(newWalPath)) {
-        LOG_ERROR("IndexPersistence", "Failed to open new WAL for full compaction");
-        return;
+    if (!ensureCacheDir() || !newWal->open(newWalPath)) {
+        ensureCacheDir();
+        if (!newWal->open(newWalPath)) {
+            LOG_ERROR("IndexPersistence", "Failed to open new WAL for full compaction at "
+                      << newWalPath << " (errno=" << errno << ": " << strerror(errno) << ")");
+            return;
+        }
     }
 
     // 2. Swap WAL

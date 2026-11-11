@@ -312,6 +312,51 @@
     return result;
 }
 
+- (NSArray<NSNumber *> *)queryIndices:(NSString *)keyword
+                           maxResults:(uint32_t)maxResults
+                            sessionId:(uint64_t)sessionId {
+    auto engine = _serviceEngine->safeEngine();
+    if (!engine) return @[];
+
+    std::string key([keyword UTF8String]);
+    auto indices = engine->query(key, maxResults, true, sessionId);
+
+    NSMutableArray<NSNumber *> *result = [NSMutableArray arrayWithCapacity:indices.size()];
+    for (uint32_t idx : indices) {
+        [result addObject:@(idx)];
+    }
+    return result;
+}
+
+- (NSArray<MEFileResult *> *)recordsAtIndices:(NSArray<NSNumber *> *)indices
+                                       limit:(NSUInteger)limit {
+    auto engine = _serviceEngine->safeEngine();
+    if (!engine) return @[];
+    if (limit == 0 || indices.count == 0) return @[];
+
+    std::vector<uint32_t> idxVec;
+    idxVec.reserve(std::min<NSUInteger>(indices.count, limit));
+    for (NSNumber *num in indices) {
+        idxVec.push_back([num unsignedIntValue]);
+        if (idxVec.size() >= limit * 2) break; // tombstones/exclusions may thin the page
+    }
+
+    NSMutableArray<MEFileResult *> *results = [NSMutableArray arrayWithCapacity:limit];
+    engine->forEachRecordWithPath(idxVec, [&](uint32_t, const FileRecord& r, const std::string& path) {
+        if (results.count >= limit) return;
+        if (_serviceEngine->isExcludedPath(path)) return;
+        NSString *nsName = [NSString stringWithUTF8String:r.name.c_str()];
+        NSString *nsPath = [NSString stringWithUTF8String:path.c_str()];
+        if (!nsName || !nsPath) return;
+        [results addObject:[[MEFileResult alloc] initWithName:nsName
+                                                        path:nsPath
+                                                        type:r.type
+                                                        size:r.size
+                                                     modTime:r.modTime]];
+    });
+    return results;
+}
+
 - (NSArray<MEFileResult *> *)recordsAtIndices:(NSArray<NSNumber *> *)indices {
     auto engine = _serviceEngine->safeEngine();
     if (!engine) return @[];

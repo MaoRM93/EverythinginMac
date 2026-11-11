@@ -38,7 +38,7 @@ static void printUsage(const char* prog) {
         "Options:\n"
         "  --port PORT       HTTP server port (default: 19860)\n"
         "  --root PATH       Scan root directory (default: /)\n"
-        "  --cache-dir PATH  Cache directory (default: ~/Library/Caches/com.maceverything.app)\n"
+        "  --cache-dir PATH  Cache directory (default: ~/Library/Application Support/com.maceverything.app)\n"
         "  --log-dir PATH    Log directory (default: ~/Library/Logs/MacEverything)\n"
         "  --help            Show this help\n",
         prog);

@@ -11,7 +11,7 @@ struct ContentResultRow: View {
             fileIcon(for: item.filePath)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 26, height: 26)
+                .frame(width: 39, height: 39)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.fileName)
@@ -33,7 +33,7 @@ struct ContentResultRow: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
-        .frame(minHeight: 58)
+        .frame(minHeight: 66)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isHovered ? Color.primary.opacity(0.05) : Color.clear)

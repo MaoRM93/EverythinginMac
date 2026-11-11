@@ -1,5 +1,6 @@
 #include "ServiceEngine.h"
 #include "DirectoryScanner.h"
+#include "HeapArena.h"
 #include "PathUtils.h"
 #include "Logger.h"
 #include <sys/stat.h>
@@ -14,6 +15,22 @@ namespace fs = std::filesystem;
 ServiceEngine::ServiceEngine(const ServiceConfig& config)
     : config_(config)
 {
+    // Route the heap through a sparse file mapping before anything large is
+    // built. Index structures are then clean file-backed pages, which macOS
+    // does not count in phys_footprint — the same 1.4 GB of vectors and hash
+    // maps costs ~2 MB instead of ~1.6 GB. Must happen before the first
+    // allocation that matters, hence the very top of the constructor.
+    me::installHeapArena();
+
+    // Bring an index that predates the move out of ~/Library/Caches so the
+    // first launch after upgrading does not rescan the whole disk.
+    {
+        std::string cacheDir = config_.cachePath;
+        if (cacheDir.empty()) cacheDir = PathUtils::getDefaultCachePath();
+        PathUtils::ensureDirectory(cacheDir);
+        PathUtils::migrateLegacyCache(cacheDir);
+    }
+
     engine_ = std::make_shared<SearchEngine>();
     watcher_ = std::make_shared<FileSystemWatcher>("live");
     contentIndex_ = std::make_shared<ContentIndex>();

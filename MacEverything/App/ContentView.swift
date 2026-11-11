@@ -468,7 +468,7 @@ struct ContentView: View {
             results = 92
         } else {
             let rows = min(viewModel.displayItems.count, 7)
-            results = CGFloat(rows) * 62 + 14
+            results = CGFloat(rows) * 70 + 14
         }
         let total = GlassTheme.fieldHeight + 1 + results + footer + 8
         return min(total, GlassTheme.maxExpandedHeight())
@@ -869,29 +869,27 @@ struct ContentView: View {
                 .foregroundStyle(.orange)
             }
 
-            HStack(spacing: 8) {
-                if viewModel.isMonitoring {
-                    Circle()
-                        .fill(Color.green.opacity(0.75))
-                        .frame(width: 5, height: 5)
-                    Text("实时")
+            // Three slots: index size on the left, the shown/total pair dead
+            // centre, and the query cost on the right.
+            ZStack {
+                HStack(spacing: 8) {
+                    Text("已收录 \(viewModel.totalRecords.formatted()) 项")
+                        .monospacedDigit()
                         .foregroundStyle(.tertiary)
+                        .accessibilityIdentifier("indexedCount")
+                    Spacer()
+                    if viewModel.totalMatches > 0 {
+                        Text(String(format: "用时：%.1f ms", viewModel.queryTimeMs))
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .accessibilityIdentifier("queryTime")
+                    }
                 }
-                Text("已收录 \(viewModel.totalRecords.formatted()) 项")
-                    .monospacedDigit()
-                    .foregroundStyle(.tertiary)
-                    .accessibilityIdentifier("indexedCount")
-                Spacer()
                 if viewModel.totalMatches > 0 {
-                    Text("已显示 \(visibleResultCount) / \(viewModel.totalMatches) 项")
+                    Text("\(visibleResultCount)/\(viewModel.totalMatches)")
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
                         .accessibilityIdentifier("matchCount")
-                    Text("·")
-                        .foregroundStyle(.quaternary)
-                    Text(String(format: "%.1f 毫秒", viewModel.queryTimeMs))
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
                 }
             }
             .font(.system(size: 11))

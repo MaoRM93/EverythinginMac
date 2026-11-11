@@ -312,6 +312,7 @@ enum MenuBarIconSetting {
 struct GeneralSettingsView: View {
     @State private var launchAtLogin = LaunchAtLoginSetting.isEnabled
     @State private var showMenuBarIcon = MenuBarIconSetting.isVisible
+    @State private var useBuiltinIcons = FileIconPreferences.usesBuiltinIcons
 
     var body: some View {
         Form {
@@ -337,6 +338,21 @@ struct GeneralSettingsView: View {
                 .onChange(of: showMenuBarIcon) { _, shown in
                     MenuBarIconSetting.setVisible(shown)
                 }
+            }
+
+            Section {
+                Toggle(isOn: $useBuiltinIcons) {
+                    SettingsRowLabel(title: "按文件类型显示图标",
+                                     detail: "为常见格式使用内置图标，不受其他应用抢占文件关联的影响。关闭后改用系统图标。")
+                }
+                .toggleStyle(.switch)
+                .onChange(of: useBuiltinIcons) { _, enabled in
+                    FileIconPreferences.usesBuiltinIcons = enabled
+                }
+            } header: {
+                Text("搜索结果")
+            } footer: {
+                Text("内置图标覆盖 299 种常见格式；未收录的格式仍由系统提供图标。")
             }
 
             Section("更新") {

@@ -13,6 +13,7 @@
 		A1000003 /* SearchViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000003; };
 		A1000004 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000004; };
 		A1000005 /* ResultRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000005; };
+		A1000060 /* FileIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000060; };
 		A1000006 /* PermissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000006; };
 		A1000007 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000007; };
 		A1000008 /* MacSearchBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = A2000009; };
@@ -37,6 +38,7 @@
 		A1000031 /* SearchSyntaxHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000045; };
 		A1000032 /* HighlightHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000046; };
 		A1000033 /* SearchEngineV6.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000047; };
+		A1000038 /* HeapArena.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000053; };
 		A1000034 /* FlatIndexWriter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000049; };
 		A1000035 /* UpdateService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000050; };
 		A1000036 /* SearchScopeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000051; };
@@ -77,6 +79,7 @@
 		A2000003 /* SearchViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModel.swift; sourceTree = "<group>"; };
 		A2000004 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A2000005 /* ResultRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultRow.swift; sourceTree = "<group>"; };
+		A2000060 /* FileIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileIcons.swift; sourceTree = "<group>"; };
 		A2000006 /* PermissionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionView.swift; sourceTree = "<group>"; };
 		A2000007 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		A2000008 /* MacSearchBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacSearchBridge.h; sourceTree = "<group>"; };
@@ -145,6 +148,8 @@
 		A2000041 /* QueryDateParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = QueryDateParser.h; sourceTree = "<group>"; };
 		A2000042 /* SearchEngineStructuredQuery.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SearchEngineStructuredQuery.cpp; sourceTree = "<group>"; };
 		A2000047 /* SearchEngineV6.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SearchEngineV6.cpp; sourceTree = "<group>"; };
+		A2000053 /* HeapArena.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HeapArena.cpp; sourceTree = "<group>"; };
+		A2000054 /* HeapArena.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HeapArena.h; sourceTree = "<group>"; };
 		A2000048 /* FlatIndexWriter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlatIndexWriter.h; sourceTree = "<group>"; };
 		A2000049 /* FlatIndexWriter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = FlatIndexWriter.cpp; sourceTree = "<group>"; };
 		A2000043 /* SearchOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOptions.swift; sourceTree = "<group>"; };
@@ -230,6 +235,7 @@
 				A2000003 /* SearchViewModel.swift */,
 				A2000004 /* ContentView.swift */,
 				A2000005 /* ResultRow.swift */,
+				A2000060 /* FileIcons.swift */,
 				A2000006 /* PermissionView.swift */,
 				A2000007 /* HotkeyManager.swift */,
 				A200001A /* ShortcutSettingsView.swift */,
@@ -273,6 +279,8 @@
 				A2000039 /* SearchEngineQuery.cpp */,
 				A200003A /* SearchEngineIndex.cpp */,
 				A2000047 /* SearchEngineV6.cpp */,
+				A2000053 /* HeapArena.cpp */,
+				A2000054 /* HeapArena.h */,
 				A2000013 /* FileSystemWatcher.h */,
 				A2000014 /* FileSystemWatcher.cpp */,
 				A2000016 /* IndexWAL.h */,
@@ -424,6 +432,7 @@
 				A1000003 /* SearchViewModel.swift in Sources */,
 				A1000004 /* ContentView.swift in Sources */,
 				A1000005 /* ResultRow.swift in Sources */,
+				A1000060 /* FileIcons.swift in Sources */,
 				A1000006 /* PermissionView.swift in Sources */,
 				A1000007 /* HotkeyManager.swift in Sources */,
 				A1000008 /* MacSearchBridge.mm in Sources */,
@@ -432,6 +441,7 @@
 				A1000025 /* SearchEngineQuery.cpp in Sources */,
 				A1000026 /* SearchEngineIndex.cpp in Sources */,
 				A1000033 /* SearchEngineV6.cpp in Sources */,
+				A1000038 /* HeapArena.cpp in Sources */,
 				A100000C /* FileSystemWatcher.cpp in Sources */,
 				A100000E /* IndexWAL.cpp in Sources */,
 				A100000F /* IndexPersistence.cpp in Sources */,

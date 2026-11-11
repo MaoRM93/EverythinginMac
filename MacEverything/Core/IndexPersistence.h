@@ -89,6 +89,12 @@ private:
     /// Compute the next auto-compaction interval based on dirty ratio and WAL size.
     double computeAdaptiveInterval() const;
 
+    /// Recreate the cache directory if something removed it while we were
+    /// running. Returns true when the directory exists afterwards. Every write
+    /// path calls this first, so a wiped directory costs one recovery instead
+    /// of a stream of "Failed to open new WAL for flush" every 30 seconds.
+    bool ensureCacheDir();
+
     /// Stop the timer and synchronously wait for any in-flight callback to finish.
     void stopTimer();
 

@@ -67,6 +67,14 @@ public:
     /// CRC32 utility (ISO 3309 / zlib polynomial).
     static uint32_t crc32(const void* data, size_t len);
 
+    /// Incremental form of the same CRC, for callers that only have the data a
+    /// chunk at a time — a section written straight to disk, or read straight
+    /// into its destination — instead of one contiguous block. The numbers
+    /// match crc32() exactly: crc32Final(crc32Update(...crc32Init()...)).
+    static uint32_t crc32Init() { return 0xFFFFFFFFu; }
+    static uint32_t crc32Update(uint32_t crc, const void* data, size_t len);
+    static uint32_t crc32Final(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }
+
     /// Maximum WAL file size (50 MB). append() returns false when exceeded.
     static constexpr size_t kMaxWALSize = 50 * 1024 * 1024;
 

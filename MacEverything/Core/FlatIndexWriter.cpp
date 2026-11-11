@@ -21,27 +21,31 @@ bool FlatIndexWriter::writeStringPoolSection(FILE* f, const StringPool& pool,
                                               uint32_t& outSize, uint32_t& outCRC) {
     long startPos = ftell(f);
 
+    // The CRC is accumulated from the bytes as they are written. It used to be
+    // computed by seeking back and re-reading the whole section, which for the
+    // two name pools meant pulling ~140 MB back through the page cache just to
+    // checksum bytes this process had produced moments earlier.
+    uint32_t crc = IndexWAL::crc32Init();
+
     uint32_t bufSize = static_cast<uint32_t>(pool.rawSize());
     if (fwrite(&bufSize, sizeof(uint32_t), 1, f) != 1) return false;
-    if (bufSize > 0 && fwrite(pool.rawBuffer(), 1, bufSize, f) != bufSize) return false;
+    crc = IndexWAL::crc32Update(crc, &bufSize, sizeof(uint32_t));
+    if (bufSize > 0) {
+        if (fwrite(pool.rawBuffer(), 1, bufSize, f) != bufSize) return false;
+        crc = IndexWAL::crc32Update(crc, pool.rawBuffer(), bufSize);
+    }
 
     uint32_t entryCount = pool.entryCount();
     if (fwrite(&entryCount, sizeof(uint32_t), 1, f) != 1) return false;
+    crc = IndexWAL::crc32Update(crc, &entryCount, sizeof(uint32_t));
     if (entryCount > 0) {
         size_t entryBytes = entryCount * sizeof(StringPool::Entry);
         if (fwrite(pool.entries(), 1, entryBytes, f) != entryBytes) return false;
+        crc = IndexWAL::crc32Update(crc, pool.entries(), entryBytes);
     }
 
-    long endPos = ftell(f);
-    outSize = static_cast<uint32_t>(endPos - startPos);
-
-    // Compute CRC over what we just wrote
-    std::vector<uint8_t> buf(outSize);
-    fseek(f, startPos, SEEK_SET);
-    if (fread(buf.data(), 1, outSize, f) != outSize) return false;
-    outCRC = IndexWAL::crc32(buf.data(), outSize);
-    fseek(f, endPos, SEEK_SET);
-
+    outSize = static_cast<uint32_t>(ftell(f) - startPos);
+    outCRC = IndexWAL::crc32Final(crc);
     return true;
 }
 
@@ -93,29 +97,32 @@ bool FlatIndexWriter::writeArraySection(FILE* f, const std::vector<T>& vec,
 bool FlatIndexWriter::writeMetadataSection(FILE* f, const IndexMetadata& meta,
                                             uint32_t& outSize, uint32_t& outCRC) {
     long startPos = ftell(f);
+    uint32_t crc = IndexWAL::crc32Init();
 
     uint32_t count = static_cast<uint32_t>(meta.extra.size());
     if (fwrite(&count, sizeof(uint32_t), 1, f) != 1) return false;
+    crc = IndexWAL::crc32Update(crc, &count, sizeof(uint32_t));
 
     for (const auto& [key, value] : meta.extra) {
         uint32_t kLen = static_cast<uint32_t>(key.size());
         if (fwrite(&kLen, sizeof(uint32_t), 1, f) != 1) return false;
-        if (kLen > 0 && fwrite(key.data(), 1, kLen, f) != kLen) return false;
+        crc = IndexWAL::crc32Update(crc, &kLen, sizeof(uint32_t));
+        if (kLen > 0) {
+            if (fwrite(key.data(), 1, kLen, f) != kLen) return false;
+            crc = IndexWAL::crc32Update(crc, key.data(), kLen);
+        }
 
         uint32_t vLen = static_cast<uint32_t>(value.size());
         if (fwrite(&vLen, sizeof(uint32_t), 1, f) != 1) return false;
-        if (vLen > 0 && fwrite(value.data(), 1, vLen, f) != vLen) return false;
+        crc = IndexWAL::crc32Update(crc, &vLen, sizeof(uint32_t));
+        if (vLen > 0) {
+            if (fwrite(value.data(), 1, vLen, f) != vLen) return false;
+            crc = IndexWAL::crc32Update(crc, value.data(), vLen);
+        }
     }
 
-    long endPos = ftell(f);
-    outSize = static_cast<uint32_t>(endPos - startPos);
-
-    std::vector<uint8_t> buf(outSize);
-    fseek(f, startPos, SEEK_SET);
-    if (fread(buf.data(), 1, outSize, f) != outSize) return false;
-    outCRC = IndexWAL::crc32(buf.data(), outSize);
-    fseek(f, endPos, SEEK_SET);
-
+    outSize = static_cast<uint32_t>(ftell(f) - startPos);
+    outCRC = IndexWAL::crc32Final(crc);
     return true;
 }
 
@@ -399,45 +406,76 @@ bool FlatIndexWriter::load(SearchEngine& engine, IndexMetadata* outMeta) {
         return true;
     };
 
-    // Helper: read StringPool section directly into buffer+entries vectors, then move
+    // Helper: read a StringPool section straight into its destination vectors.
+    //
+    // The old version fread the whole section into a temporary buffer, checked
+    // the CRC there, then copied it a second time into buffer+entries — so the
+    // 140 MB of name pools briefly existed twice, on top of everything already
+    // loaded. Now each field is read into the vector that will own it and the
+    // CRC is folded in as the bytes arrive; a mismatch just discards the pool
+    // and reports failure, which the caller handles like any other bad section.
     auto readStringPoolDirect = [&](uint32_t sectionId, StringPool& pool, const char* name) -> bool {
         if (sectionIdx[sectionId] == 0xFFFFFFFF) {
             LOG_ERROR("FlatIndexWriter", "Missing section: " << name);
             return false;
         }
         const auto& entry = sections[sectionIdx[sectionId]];
-        // Read the entire section into a temp buffer for CRC verification
-        std::vector<uint8_t> raw(entry.byteLength);
-        fseek(f, static_cast<long>(entry.offset), SEEK_SET);
-        if (fread(raw.data(), 1, entry.byteLength, f) != entry.byteLength) {
+        if (entry.byteLength < 8) {
+            LOG_ERROR("FlatIndexWriter", "Section too small: " << name);
+            return false;
+        }
+        if (fseek(f, static_cast<long>(entry.offset), SEEK_SET) != 0) {
+            LOG_ERROR("FlatIndexWriter", "Failed to seek section " << name);
+            return false;
+        }
+
+        uint32_t crc = IndexWAL::crc32Init();
+        uint32_t bufSize = 0;
+        if (fread(&bufSize, sizeof(uint32_t), 1, f) != 1) {
             LOG_ERROR("FlatIndexWriter", "Failed to read section " << name);
             return false;
         }
-        uint32_t actualCRC = IndexWAL::crc32(raw.data(), raw.size());
-        if (actualCRC != entry.crc32) {
+        crc = IndexWAL::crc32Update(crc, &bufSize, sizeof(uint32_t));
+        if (static_cast<uint64_t>(bufSize) + 2 * sizeof(uint32_t) > entry.byteLength) {
+            LOG_ERROR("FlatIndexWriter", "Corrupt section " << name);
+            return false;
+        }
+
+        std::vector<char> buffer(bufSize);
+        if (bufSize > 0) {
+            if (fread(buffer.data(), 1, bufSize, f) != bufSize) {
+                LOG_ERROR("FlatIndexWriter", "Failed to read section " << name);
+                return false;
+            }
+            crc = IndexWAL::crc32Update(crc, buffer.data(), bufSize);
+        }
+
+        uint32_t entryCount = 0;
+        if (fread(&entryCount, sizeof(uint32_t), 1, f) != 1) {
+            LOG_ERROR("FlatIndexWriter", "Failed to read section " << name);
+            return false;
+        }
+        crc = IndexWAL::crc32Update(crc, &entryCount, sizeof(uint32_t));
+
+        size_t entryBytes = static_cast<size_t>(entryCount) * sizeof(StringPool::Entry);
+        if (entryBytes + bufSize + 2 * sizeof(uint32_t) != entry.byteLength) {
+            LOG_ERROR("FlatIndexWriter", "Corrupt section " << name << ": " << entryCount
+                      << " entries do not fill " << entry.byteLength << " bytes");
+            return false;
+        }
+        std::vector<StringPool::Entry> entries(entryCount);
+        if (entryCount > 0) {
+            if (fread(entries.data(), 1, entryBytes, f) != entryBytes) {
+                LOG_ERROR("FlatIndexWriter", "Failed to read section " << name);
+                return false;
+            }
+            crc = IndexWAL::crc32Update(crc, entries.data(), entryBytes);
+        }
+
+        if (IndexWAL::crc32Final(crc) != entry.crc32) {
             LOG_ERROR("FlatIndexWriter", "CRC mismatch for section " << name);
             return false;
         }
-        // Parse: bufSize(4) + buffer(bufSize) + entryCount(4) + entries
-        size_t pos = 0;
-        if (entry.byteLength < 8) return false;
-        uint32_t bufSize;
-        memcpy(&bufSize, raw.data() + pos, sizeof(uint32_t));
-        pos += sizeof(uint32_t);
-        if (pos + bufSize > entry.byteLength) return false;
-        // Move buffer data into a char vector
-        std::vector<char> buffer(bufSize);
-        if (bufSize > 0) memcpy(buffer.data(), raw.data() + pos, bufSize);
-        pos += bufSize;
-        if (pos + sizeof(uint32_t) > entry.byteLength) return false;
-        uint32_t entryCount;
-        memcpy(&entryCount, raw.data() + pos, sizeof(uint32_t));
-        pos += sizeof(uint32_t);
-        size_t entryBytes = entryCount * sizeof(StringPool::Entry);
-        if (pos + entryBytes > entry.byteLength) return false;
-        std::vector<StringPool::Entry> entries(entryCount);
-        if (entryCount > 0) memcpy(entries.data(), raw.data() + pos, entryBytes);
-        // Move into pool (zero-copy handoff)
         pool.loadRaw(std::move(buffer), std::move(entries));
         return true;
     };

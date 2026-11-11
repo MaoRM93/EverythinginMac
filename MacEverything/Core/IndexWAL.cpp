@@ -11,9 +11,8 @@
 #if defined(__aarch64__) && defined(__APPLE__)
 #include <arm_acle.h>
 
-uint32_t IndexWAL::crc32(const void* data, size_t len) {
+uint32_t IndexWAL::crc32Update(uint32_t crc, const void* data, size_t len) {
     auto* p = static_cast<const uint8_t*>(data);
-    uint32_t crc = 0xFFFFFFFF;
 
     // Process 8 bytes at a time using hardware CRC32 (ISO polynomial)
     while (len >= 8) {
@@ -36,7 +35,11 @@ uint32_t IndexWAL::crc32(const void* data, size_t len) {
         crc = __crc32b(crc, *p++);
     }
 
-    return crc ^ 0xFFFFFFFF;
+    return crc;
+}
+
+uint32_t IndexWAL::crc32(const void* data, size_t len) {
+    return crc32Final(crc32Update(crc32Init(), data, len));
 }
 
 #else
@@ -64,10 +67,9 @@ static const uint32_t (*getCRC32Tables())[256] {
     return tables;
 }
 
-uint32_t IndexWAL::crc32(const void* data, size_t len) {
+uint32_t IndexWAL::crc32Update(uint32_t crc, const void* data, size_t len) {
     auto tables = getCRC32Tables();
     auto* p = static_cast<const uint8_t*>(data);
-    uint32_t crc = 0xFFFFFFFF;
 
     // Process 4 bytes at a time
     while (len >= 4) {
@@ -86,7 +88,11 @@ uint32_t IndexWAL::crc32(const void* data, size_t len) {
         crc = tables[0][(crc ^ *p++) & 0xFF] ^ (crc >> 8);
     }
 
-    return crc ^ 0xFFFFFFFF;
+    return crc;
+}
+
+uint32_t IndexWAL::crc32(const void* data, size_t len) {
+    return crc32Final(crc32Update(crc32Init(), data, len));
 }
 
 #endif

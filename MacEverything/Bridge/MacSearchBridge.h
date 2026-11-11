@@ -72,8 +72,21 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSNumber *> *)queryIndices:(NSString *)keyword
                            maxResults:(uint32_t)maxResults;
 
+/// Same, but cancellable: a later call for the same session supersedes this one.
+/// The GUI only ever renders the first page, so it collects indices here and
+/// materialises records lazily instead of building thousands of result objects
+/// on every keystroke.
+- (NSArray<NSNumber *> *)queryIndices:(NSString *)keyword
+                           maxResults:(uint32_t)maxResults
+                            sessionId:(uint64_t)sessionId;
+
 /// Fetch multiple records by indices (batch).
 - (NSArray<MEFileResult *> *)recordsAtIndices:(NSArray<NSNumber *> *)indices;
+
+/// Fetch up to `limit` records by indices, skipping excluded paths.
+/// Stops early so a page can be shown without materialising the whole hit set.
+- (NSArray<MEFileResult *> *)recordsAtIndices:(NSArray<NSNumber *> *)indices
+                                       limit:(NSUInteger)limit;
 
 /// Return indices of the most recently modified files, sorted by modTime descending.
 - (NSArray<NSNumber *> *)recentIndices:(uint32_t)count;

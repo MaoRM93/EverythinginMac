@@ -188,7 +188,7 @@ void FileSystemWatcher::fseventsCallback(
         // Skip MustScanSubDirs events whose path is an ancestor of an excluded
         // directory: these are typically triggered by the app's own cache writes
         // (e.g., path="/Users/.../Library/Caches/" is ancestor of the excluded
-        // ".../Library/Caches/com.maceverything.app").
+        // ".../Library/Application Support/com.maceverything.app").
         if (flags & kFSEventStreamEventFlagMustScanSubDirs) {
             bool isExcludedAncestor = false;
             for (const auto& ep : watcher->exclusionPaths_) {

@@ -46,11 +46,11 @@ class SearchViewModel: ObservableObject {
 
     /// Structured highlight hints extracted from the C++ query AST.
     /// Replaces the old keyword-based approach with field-aware, mode-aware hints.
-    var highlightHints: [HighlightHint] {
-        let query = searchOptions.buildQuery(searchText)
-        guard !query.isEmpty else { return [] }
-        return bridge.parseHighlightHints(query).map { HighlightHint(from: $0) }
-    }
+    ///
+    /// Stored, not computed: this used to be a computed property read once per
+    /// visible row, so every row re-tokenised the query through the Objective-C
+    /// bridge on every layout pass. It only changes when the text does.
+    @Published private(set) var highlightHints: [HighlightHint] = []
 
     private let bridge = MacSearchBridge.shared()
     private let historyStore = SearchHistoryStore()
@@ -59,23 +59,34 @@ class SearchViewModel: ObservableObject {
 
     private var settledTask: Task<Void, Never>?
     private var optionsSink: AnyCancellable?
-    private var cachedResults: [MEFileResult] = []
+    /// Matching record indices from the last query. The engine hands back
+    /// indices cheaply; only the rows the user can actually see are
+    /// materialised into result objects.
+    private var cachedIndices: [NSNumber] = []
     private var loadedCount: Int = 0
     private var searchGeneration: UInt64 = 0
     private static let guiSessionId: UInt64 = 1
 
     private static let pageSize: Int = 100
-    private static let maxResults: UInt32 = 10000
+    /// The list caps out well below the old 10000: the engine now stops
+    /// scanning once its quota is filled, so a smaller quota is what actually
+    /// makes a two-letter query fast. 2000 is still far more than anyone
+    /// scrolls through in a launcher.
+    private static let maxResults: UInt32 = 2000
     private static let indexChangeThrottleNs: UInt64 = 5_000_000_000 // 5 seconds
 
     private var indexChangeTask: Task<Void, Never>?
     private var statusTask: Task<Void, Never>?
     let refreshThrottle = IndexRefreshThrottle()
 
+    /// Index location. Application Support, not Caches: cleaner utilities empty
+    /// Caches whenever the user asks them to, and the index is expensive to
+    /// rebuild (a full-disk rescan), so it does not belong in a disposable
+    /// directory. Must match PathUtils::getDefaultCachePath().
     static var cacheDir: String {
         let base = NSSearchPathForDirectoriesInDomains(
-            .cachesDirectory, .userDomainMask, true
-        ).first ?? NSTemporaryDirectory()
+            .applicationSupportDirectory, .userDomainMask, true
+        ).first ?? NSHomeDirectory() + "/Library/Application Support"
         let appCache = (base as NSString).appendingPathComponent("com.maceverything.app")
         try? FileManager.default.createDirectory(
             atPath: appCache, withIntermediateDirectories: true
@@ -226,11 +237,15 @@ class SearchViewModel: ObservableObject {
         isContentSearch = false
         contentKeyword = ""
 
-        // Delete cached index files so startIncremental does a full scan
+        // Delete cached index files so startIncremental does a full scan.
+        // index.v6 is the file load() tries first, so leaving it behind made
+        // this button re-open the very index it was meant to discard.
         try? FileManager.default.removeItem(atPath: Self.cachePath)
         try? FileManager.default.removeItem(atPath: Self.walPath)
         try? FileManager.default.removeItem(atPath: Self.pagesPath)
         try? FileManager.default.removeItem(atPath: Self.ptablePath)
+        try? FileManager.default.removeItem(atPath: Self.cacheDir + "/index.v6")
+        try? FileManager.default.removeItem(atPath: Self.cacheDir + "/index.v6.tmp")
 
         startIncremental()
     }
@@ -257,8 +272,9 @@ class SearchViewModel: ObservableObject {
         if text.isEmpty {
             totalMatches = 0
             queryTimeMs = 0
-            cachedResults = []
+            cachedIndices = []
             loadedCount = 0
+            highlightHints = []
             isContentSearch = false
             contentResults = []
             contentKeyword = "" // H-9: reset cached keyword
@@ -274,8 +290,9 @@ class SearchViewModel: ObservableObject {
         if lowerText.hasPrefix("infile:") {
             isContentSearch = true
             displayItems = []
-            cachedResults = []
+            cachedIndices = []
             loadedCount = 0
+            highlightHints = []
 
             let keyword = String(text.dropFirst(7))
             contentKeyword = keyword // H-9: cache computed keyword
@@ -297,6 +314,12 @@ class SearchViewModel: ObservableObject {
             contentResults = []
             contentKeyword = "" // H-9: reset cached keyword
 
+            // Tokenise once per keystroke here, so the row views just read it.
+            let query = searchOptions.buildQuery(text)
+            highlightHints = query.isEmpty
+                ? []
+                : bridge.parseHighlightHints(query).map { HighlightHint(from: $0) }
+
             searchTask = Task { @MainActor in
                 // 80ms debounce
                 try? await Task.sleep(nanoseconds: 80_000_000)
@@ -317,16 +340,17 @@ class SearchViewModel: ObservableObject {
         let query = searchOptions.buildQuery(keyword)
         Task.detached { [weak self] in
             let start = CFAbsoluteTimeGetCurrent()
-            // P-4: Use batch method — single engine lock, no NSNumber boxing
-            let results = bridge.queryResults(query, maxResults: maxResults, sessionId: Self.guiSessionId)
+            // Only indices cross the bridge here: building a result object per
+            // hit meant 20000 NSString allocations on every keystroke, for
+            // rows the user will never scroll to.
+            let indices = bridge.queryIndices(query, maxResults: maxResults, sessionId: Self.guiSessionId)
             let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
-            let totalCount = results.count
+            let firstPage = Array(indices.prefix(pageSize))
+            let results = firstPage.isEmpty ? [] : bridge.records(atIndices: firstPage)
 
-            let firstPageCount = min(totalCount, pageSize)
             var items: [FileItem] = []
-            items.reserveCapacity(firstPageCount)
-            for i in 0..<firstPageCount {
-                let r = results[i]
+            items.reserveCapacity(results.count)
+            for r in results {
                 items.append(FileItem(
                     id: "\(r.path)/\(r.name)", index: 0,
                     name: r.name, path: r.path,
@@ -336,10 +360,10 @@ class SearchViewModel: ObservableObject {
 
             await MainActor.run { [weak self] in
                 guard let self, self.searchGeneration == gen else { return }
-                self.cachedResults = results
-                self.loadedCount = firstPageCount
+                self.cachedIndices = indices
+                self.loadedCount = firstPage.count
                 self.displayItems = items
-                self.totalMatches = totalCount
+                self.totalMatches = indices.count
                 self.queryTimeMs = elapsed
             }
         }
@@ -377,21 +401,25 @@ class SearchViewModel: ObservableObject {
 
     func loadMore() {
         guard !isLoadingMore else { return }
-        guard loadedCount < cachedResults.count else { return }
+        guard loadedCount < cachedIndices.count else { return }
 
         isLoadingMore = true
-        let results = cachedResults
+        let bridge = self.bridge
+        let indices = cachedIndices
         let currentLoaded = loadedCount
         let pageSize = Self.pageSize
         let gen = searchGeneration
 
-        // P-4: Results are already fetched — just slice the next page, no bridge calls needed
+        // Nothing is pre-materialised: pull the next slice cheaply by index and
+        // only then build the rows it needs.
         Task.detached { [weak self] in
-            let nextEnd = min(currentLoaded + pageSize, results.count)
+            let nextEnd = min(currentLoaded + pageSize, indices.count)
+            let slice = Array(indices[currentLoaded..<nextEnd])
+            let results = slice.isEmpty ? [] : bridge.records(atIndices: slice)
+
             var newItems: [FileItem] = []
-            newItems.reserveCapacity(nextEnd - currentLoaded)
-            for i in currentLoaded..<nextEnd {
-                let r = results[i]
+            newItems.reserveCapacity(results.count)
+            for r in results {
                 newItems.append(FileItem(
                     id: "\(r.path)/\(r.name)", index: 0,
                     name: r.name, path: r.path,
@@ -462,7 +490,7 @@ class SearchViewModel: ObservableObject {
     }
 
     var hasMoreResults: Bool {
-        loadedCount < cachedResults.count
+        loadedCount < cachedIndices.count
     }
 
     // H-9: Cached to avoid recomputing lowercased() + hasPrefix on every access

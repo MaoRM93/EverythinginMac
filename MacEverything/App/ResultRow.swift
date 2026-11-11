@@ -33,70 +33,6 @@ enum PathDisplay {
     }
 }
 
-/// Shared icon cache to avoid repeated NSWorkspace.shared.icon(forFile:) calls.
-/// - App bundles (type=5): cached by full path (each app has a unique icon)
-/// - Regular files (type=1): cached by file extension (same ext → same icon)
-/// - Directories/symlinks/other: cached by type (one icon per type)
-final class FileIconCache {
-    static let shared = FileIconCache()
-    private let cache = NSCache<NSString, NSImage>()
-
-    private init() {
-        cache.countLimit = 500
-    }
-
-    /// Dedicated artwork for symlinks ("快捷方式"). macOS draws a generic
-    /// document glyph with a small arrow badge for these, which reads as an
-    /// unfinished file icon in the result list.
-    private static let shortcutIcon: NSImage? = NSImage(named: "ShortcutIcon")
-
-    func icon(for item: FileItem) -> NSImage {
-        // Symlinks are their own visual category; every one shares an icon.
-        if item.type == 3, let shortcut = Self.shortcutIcon {
-            return shortcut
-        }
-
-        // Detect app bundles by name suffix (handles both type=5 and legacy type=2)
-        let isApp = item.name.hasSuffix(".app")
-
-        let key: String
-        if isApp {
-            // App bundles — unique icon per app
-            key = "app:" + item.path + "/" + item.name
-        } else if item.type == 1 {
-            // Regular file — same icon per extension
-            let ext = (item.name as NSString).pathExtension.lowercased()
-            key = "ext:" + (ext.isEmpty ? "__no_ext__" : ext)
-        } else {
-            // Dir, symlink, other — one icon per type
-            key = "type:\(item.type)"
-        }
-
-        let nsKey = key as NSString
-        if let cached = cache.object(forKey: nsKey) {
-            return cached
-        }
-
-        let fullPath = item.path + "/" + item.name
-        let nsImage = NSWorkspace.shared.icon(forFile: fullPath)
-        nsImage.size = NSSize(width: 24, height: 24)
-        cache.setObject(nsImage, forKey: nsKey)
-        return nsImage
-    }
-
-    func icon(forPath path: String) -> NSImage {
-        let ext = (path as NSString).pathExtension.lowercased()
-        let key = "ext:" + (ext.isEmpty ? "__no_ext__" : ext) as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached
-        }
-        let nsImage = NSWorkspace.shared.icon(forFile: path)
-        nsImage.size = NSSize(width: 24, height: 24)
-        cache.setObject(nsImage, forKey: key)
-        return nsImage
-    }
-}
-
 /// File actions shared by the result rows and the keyboard handler.
 enum FileActions {
     static func open(_ item: FileItem) {
@@ -139,11 +75,11 @@ struct ResultRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 12) {
             fileIcon(for: item)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 22, height: 22)
+                .frame(width: 33, height: 33)
 
             VStack(alignment: .leading, spacing: 3) {
                 let highlighted = highlightCrossMatches(
@@ -169,7 +105,7 @@ struct ResultRow: View {
                 .frame(width: 64, alignment: .trailing)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 60)
+        .frame(minHeight: 68)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isSelected

@@ -1,5 +1,6 @@
 #include "ServiceEngine.h"
 #include "DirectoryScanner.h"
+#include "PathUtils.h"
 #include "RescanDebounce.h"
 #include "Logger.h"
 #include <sys/stat.h>
@@ -93,11 +94,17 @@ void ServiceEngine::startMonitoring() {
     // Exclude app's own cache directory from FSEvents
     std::string cacheExclusion = config_.cachePath;
     if (cacheExclusion.empty()) {
-        const char* home = std::getenv("HOME");
-        if (home) cacheExclusion = std::string(home) + "/Library/Caches/com.maceverything.app";
+        cacheExclusion = PathUtils::getDefaultCachePath();
     }
     if (!cacheExclusion.empty()) {
-        watcher_->setExclusionPaths({cacheExclusion});
+        std::vector<std::string> exclusions{cacheExclusion};
+        // Also silence the pre-migration location while it still exists:
+        // leftover files there would otherwise wake the watcher on every write.
+        std::string legacy = PathUtils::getLegacyCachePath();
+        if (legacy != cacheExclusion && PathUtils::directoryExists(legacy)) {
+            exclusions.push_back(legacy);
+        }
+        watcher_->setExclusionPaths(exclusions);
     }
 
     watcher_->start(root, [this](std::vector<FileSystemWatcher::Event> events) {

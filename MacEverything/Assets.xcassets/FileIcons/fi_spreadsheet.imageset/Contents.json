@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "filename": "fi_spreadsheet_1x.png",
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "fi_spreadsheet_2x.png",
+      "idiom": "mac",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

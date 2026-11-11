@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 48" fill="none">
+<path d="M8 3 H26 L35 12 V42 A3 3 0 0 1 32 45 H8 A3 3 0 0 1 5 42 V6 A3 3 0 0 1 8 3 Z" fill="#FFFFFF" stroke="#0000001F" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M26 3 V12 H35 Z" fill="#0000000F" stroke="#0000001F" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="5.57" y="26.50" width="28.86" height="13.00" rx="3" fill="#00A5EF"/>
+<text x="20" y="35.20" text-anchor="middle" font-family="SF Pro Text, Helvetica Neue, Arial" font-size="6.20" font-weight="700" fill="#FFFFFF">ACCDB</text>
+</svg>

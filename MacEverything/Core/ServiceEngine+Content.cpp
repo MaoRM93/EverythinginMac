@@ -68,6 +68,17 @@ void ServiceEngine::startContentIndexing() {
     auto contentIndex = safeContentIndex();
     if (!engine || !contentIndex) return;
 
+    // With no extensions configured, indexFile() rejects every file on its
+    // first line, so the pass below would only build a 262 MB list of full
+    // paths and spend a minute opening nothing. Bail out before allocating.
+    if (contentIndex->getExtensions().empty()) {
+        LOG_INFO("ServiceEngine", "Content indexing skipped: no extensions configured");
+        if (this->onContentIndexComplete) {
+            this->onContentIndexComplete(contentIndex->indexedFileCount());
+        }
+        return;
+    }
+
     isContentIndexing_.store(true, std::memory_order_relaxed);
     cancelContentIndexing_.store(false, std::memory_order_relaxed);
     uint64_t myGeneration = contentIndexGeneration_.load(std::memory_order_acquire);
