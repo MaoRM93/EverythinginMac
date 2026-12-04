@@ -1,3 +1,6 @@
+### 重要通知：本 MacEverything 分支已作为开发者旗下新项目 “iFinder” 中的一部分提供。本仓库不再更新。要获取更新的安全与功能支持，请访问：https://github.com/MaoRM93/iFinder
+
+
 <p align="center">
   <img src="assets/copyright-banner.svg" alt="版权所有 © 2024–2026 武见（joshua-wu），MIT License；本仓库为个人非商业性质的修改版本，修改部分 © 2026 MaoRM93" width="100%" />
 </p>
